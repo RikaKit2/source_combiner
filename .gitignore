@@ -1,2 +1,5 @@
-/target
+target/
 .idea/
+result
+*.tar.gz
+*.sha256

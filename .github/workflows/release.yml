@@ -1,0 +1,91 @@
+name: Release
+
+on:
+  push:
+    tags: [ "v*" ]
+  workflow_dispatch:
+    inputs:
+      create_release:
+        description: 'Publish as GitHub Release'
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref_name }}-${{ github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  build-release:
+    name: Build & Publish Release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install system dependencies & Mold linker (Linux)
+        run: |
+          set -eux
+          export DEBIAN_FRONTEND=noninteractive
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            gcc g++ clang mold \
+            libssl-dev libzstd-dev
+          sudo apt-get -qq clean
+          sudo rm -rf /var/lib/apt/lists/*
+          mold --version
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build release binary
+        run: cargo build --release --locked
+
+      - name: Package release assets
+        id: package
+        run: |
+          PKG_VERSION=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name=="source_combiner") | "v" + .version')
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            VERSION="${GITHUB_REF_NAME}"
+          else
+            VERSION="${PKG_VERSION}"
+          fi
+
+          echo "Packaging version: ${VERSION}"
+          echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
+
+          # Compute SHA-256 for standalone binary
+          sha256sum target/release/source_combiner > target/release/source_combiner.sha256
+
+          # Create compressed tarball
+          ARCHIVE_NAME="source_combiner-${VERSION}-x86_64-unknown-linux-gnu.tar.gz"
+          tar -czvf "${ARCHIVE_NAME}" -C target/release source_combiner
+          sha256sum "${ARCHIVE_NAME}" > "${ARCHIVE_NAME}.sha256"
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: source_combiner-linux-x86_64
+          path: |
+            target/release/source_combiner
+            target/release/source_combiner.sha256
+            source_combiner-*-x86_64-unknown-linux-gnu.tar.gz
+            source_combiner-*-x86_64-unknown-linux-gnu.tar.gz.sha256
+
+      - name: Publish to GitHub Releases
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.create_release)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.package.outputs.version }}
+          files: |
+            target/release/source_combiner
+            target/release/source_combiner.sha256
+            source_combiner-*-x86_64-unknown-linux-gnu.tar.gz
+            source_combiner-*-x86_64-unknown-linux-gnu.tar.gz.sha256
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

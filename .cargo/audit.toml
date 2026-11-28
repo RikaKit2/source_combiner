@@ -1,0 +1,14 @@
+# .cargo/audit.toml
+# Security audit configuration for cargo-audit
+# All ignored advisories MUST specify:
+# 1. Origin Chain (parent -> intermediate -> vulnerable)
+# 2. Rationale (why it cannot be upgraded or why it is not exploitable)
+
+[advisories]
+ignore = [
+    # Example:
+    # "RUSTSEC-YYYY-XXXX",
+]
+
+[yanked]
+# enabled = false
